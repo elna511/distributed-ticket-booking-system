@@ -1,0 +1,123 @@
+
+Project Cinema_Ticket_Booking {
+  database_type: 'CockroachDB'
+  Note: 'Cinema ticket booking database with 10-minute temporary seat reservations.'
+}
+
+Table customers {
+  customer_id UUID [pk, not null, default: `gen_random_uuid()`]
+  full_name VARCHAR(150) [not null]
+  email VARCHAR(255) [not null, unique]
+  phone VARCHAR(30)
+  created_at TIMESTAMPTZ [not null, default: `now()`]
+}
+
+Table movies {
+  movie_id UUID [pk, not null, default: `gen_random_uuid()`]
+  title VARCHAR(200) [not null]
+  genre VARCHAR(100)
+  duration_minutes INT [not null]
+  description TEXT
+}
+
+Table cinema_halls {
+  hall_id UUID [pk, not null, default: `gen_random_uuid()`]
+  hall_name VARCHAR(100) [not null]
+  location VARCHAR(200)
+}
+
+Table seats {
+  seat_id UUID [pk, not null, default: `gen_random_uuid()`]
+  hall_id UUID [not null]
+  row_label VARCHAR(10) [not null]
+  seat_number INT [not null]
+  seat_type VARCHAR(30) [not null, default: 'STANDARD']
+
+  indexes {
+    (hall_id, row_label, seat_number) [unique, name: 'uq_seat_position']
+    (seat_id, hall_id) [unique, name: 'uq_seat_hall']
+  }
+}
+
+Table screenings {
+  screening_id UUID [pk, not null, default: `gen_random_uuid()`]
+  movie_id UUID [not null]
+  hall_id UUID [not null]
+  start_time TIMESTAMPTZ [not null]
+  end_time TIMESTAMPTZ [not null]
+  ticket_price DECIMAL(10,2) [not null]
+  status VARCHAR(20) [not null, default: 'SCHEDULED']
+
+  indexes {
+    (movie_id, start_time) [name: 'idx_screenings_movie_time']
+    (hall_id, start_time) [name: 'idx_screenings_hall_time']
+    (screening_id, hall_id) [unique, name: 'uq_screening_hall']
+  }
+}
+
+Table bookings {
+  booking_id UUID [pk, not null, default: `gen_random_uuid()`]
+  customer_id UUID [not null]
+  screening_id UUID [not null]
+  booking_date TIMESTAMPTZ [not null, default: `now()`]
+  status VARCHAR(20) [not null, default: 'PENDING']
+  total_amount DECIMAL(10,2) [not null, default: 0]
+  idempotency_key VARCHAR(100)
+
+  indexes {
+    (customer_id, booking_date) [name: 'idx_bookings_customer_date']
+    (booking_id, screening_id) [unique, name: 'uq_booking_screening']
+    (customer_id, idempotency_key) [unique, name: 'uq_booking_idempotency']
+  }
+}
+
+Table seat_reservations {
+  reservation_id UUID [pk, not null, default: `gen_random_uuid()`]
+  screening_id UUID [not null]
+  hall_id UUID [not null]
+  seat_id UUID [not null]
+  booking_id UUID
+  status VARCHAR(20) [not null, default: 'AVAILABLE']
+  reserved_until TIMESTAMPTZ
+  updated_at TIMESTAMPTZ [not null, default: `now()`]
+
+  indexes {
+    (screening_id, seat_id) [unique, name: 'uq_screening_seat']
+    (booking_id) [name: 'idx_reservations_booking']
+  }
+}
+
+Table booking_tickets {
+  ticket_id UUID [pk, not null, default: `gen_random_uuid()`]
+  booking_id UUID [not null]
+  screening_id UUID [not null]
+  seat_id UUID [not null]
+  price DECIMAL(10,2) [not null]
+  created_at TIMESTAMPTZ [not null, default: `now()`]
+
+  indexes {
+    (booking_id, seat_id) [unique, name: 'uq_booking_ticket_seat']
+    (screening_id, seat_id) [name: 'idx_tickets_screening_seat']
+  }
+}
+
+// Customer relationships
+Ref: bookings.customer_id > customers.customer_id
+
+// Movie and hall relationships
+Ref: screenings.movie_id > movies.movie_id
+Ref: screenings.hall_id > cinema_halls.hall_id
+Ref: seats.hall_id > cinema_halls.hall_id
+
+// A reservation must use the hall assigned to its screening
+// and a seat belonging to that same hall.
+Ref: seat_reservations.(screening_id, hall_id) > screenings.(screening_id, hall_id)
+Ref: seat_reservations.(seat_id, hall_id) > seats.(seat_id, hall_id)
+
+// A reservation's booking, if present, must belong to the same screening.
+Ref: seat_reservations.(booking_id, screening_id) > bookings.(booking_id, screening_id)
+
+// A ticket must belong to a booking for the same screening
+// and refer to a seat reserved for that screening.
+Ref: booking_tickets.(booking_id, screening_id) > bookings.(booking_id, screening_id)
+Ref: booking_tickets.(screening_id, seat_id) > seat_reservations.(screening_id, seat_id)
