@@ -72,7 +72,6 @@ JOIN movies m
     ON s.movie_id = m.movie_id
 ORDER BY b.booking_date DESC;
 
-
 -- 6. Display tickets belonging to each booking
 SELECT
     b.booking_id,
@@ -86,8 +85,10 @@ JOIN bookings b
     ON bt.booking_id = b.booking_id
 JOIN customers c
     ON b.customer_id = c.customer_id
+JOIN screenings s
+    ON bt.screening_id = s.screening_id
 JOIN movies m
-    ON bt.screening_id = b.screening_id
+    ON s.movie_id = m.movie_id
 JOIN seats se
     ON bt.seat_id = se.seat_id;
 
