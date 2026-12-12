@@ -1,4 +1,5 @@
 import uuid
+import threading
 from psycopg2 import errors as pg_errors
 
 from .errors import (
@@ -86,8 +87,8 @@ def _hold_seats(cur, customer_id, screening_id, seat_ids, idempotency_key):
             "replayed": True,
         }
 
-    # 2. Free any seats whose old hold already expired
-    _expire_holds(cur, screening_id)
+    # 2. Free expired holds on the seats we are about to take
+    _release_expired_for_seats(cur, screening_id, seat_ids)
 
     # 3. The screening must exist and be SCHEDULED; get its price
     cur.execute(
@@ -142,6 +143,38 @@ def _hold_seats(cur, customer_id, screening_id, seat_ids, idempotency_key):
 # ------------------------------------------------------------------
 # Public functions (the backend will call these)
 # ------------------------------------------------------------------
+def _release_expired_for_seats(cur, screening_id, seat_ids):
+    """Release expired holds, but ONLY for the seats being requested.
+    (Narrow lookup = far fewer conflicts than scanning the whole screening.)"""
+    cur.execute(
+        """
+        SELECT DISTINCT booking_id FROM seat_reservations
+        WHERE screening_id = %s
+          AND seat_id = ANY(%s::UUID[])
+          AND status = 'HELD'
+          AND reserved_until <= now()
+        """,
+        (screening_id, seat_ids),
+    )
+    ids = [str(r[0]) for r in cur.fetchall()]
+    if not ids:
+        return 0
+
+    cur.execute(
+        "UPDATE bookings SET status = 'EXPIRED' "
+        "WHERE booking_id = ANY(%s::UUID[]) AND status = 'PENDING'",
+        (ids,),
+    )
+    cur.execute(
+        """
+        UPDATE seat_reservations
+        SET status = 'AVAILABLE', booking_id = NULL,
+            reserved_until = NULL, updated_at = now()
+        WHERE booking_id = ANY(%s::UUID[]) AND status = 'HELD'
+        """,
+        (ids,),
+    )
+    return len(ids)
 def hold_seats(customer_id, screening_id, seat_ids, idempotency_key):
     try:
         return run_transaction(
@@ -277,3 +310,20 @@ def confirm_booking(customer_id, booking_id):
 
 def cancel_booking(customer_id, booking_id):
     return run_transaction(_cancel_booking, customer_id, booking_id)
+
+
+def start_expiry_worker(interval=30):
+    """Release expired holds every `interval` seconds in a background thread.
+    Returns an Event; call .set() on it to stop the worker."""
+    stop = threading.Event()
+
+    def loop():
+        while not stop.is_set():
+            try:
+                expire_holds()
+            except Exception as e:
+                print("expiry worker error:", e)
+            stop.wait(interval)
+
+    threading.Thread(target=loop, daemon=True).start()
+    return stop
