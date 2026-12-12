@@ -1,0 +1,5 @@
+psycopg[binary,pool]
+locust
+requests
+matplotlib
+pandas
