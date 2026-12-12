@@ -103,10 +103,17 @@ def verify(screening_id):
 if __name__ == "__main__":
     os.makedirs("results", exist_ok=True)
     customers = [r[0] for r in q("SELECT customer_id FROM customers")]
-    screening = q("SELECT screening_id FROM screenings WHERE status='SCHEDULED' LIMIT 1")[0][0]
+    # use the screening that has the most free seats (run load_seed.sql first!)
+    screening = q("""SELECT screening_id FROM seat_reservations
+                     WHERE status='AVAILABLE'
+                       AND screening_id IN (SELECT screening_id FROM screenings WHERE status='SCHEDULED')
+                     GROUP BY screening_id ORDER BY count(*) DESC LIMIT 1""")[0][0]
     cleanup(screening)
     seats = [r[0] for r in q("""SELECT seat_id FROM seat_reservations
              WHERE screening_id=%s AND status='AVAILABLE'""", (screening,))]
+    print(f"customers={len(customers)} available_seats={len(seats)}")
+    if len(seats) < 100 or len(customers) < 50:
+        raise SystemExit("Not enough test data. Run:  python run_sql.py load_seed.sql")
     rows = []
     for c in (10, 50, 100):
         cleanup(screening)
@@ -118,7 +125,7 @@ if __name__ == "__main__":
         verify(screening)
     for c in (10, 50, 100):
         cleanup(screening)
-        chosen = random.sample(seats, min(c, len(seats)))
+        chosen = random.sample(seats, c)
         rows.append(run("different_seats",
                         [(random.choice(customers), screening, s) for s in chosen], c))
         verify(screening)
