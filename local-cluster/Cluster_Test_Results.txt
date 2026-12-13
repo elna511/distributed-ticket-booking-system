@@ -1,0 +1,87 @@
+Cinema Ticket Booking System
+Student 2 – Cluster Test Results
+Date: 6 December 2026
+
+1. Cluster
+- CockroachDB version: v23.1.30
+- Docker network: cockroach-net
+- Containers: roach1, roach2, roach3
+- Host SQL ports: 26257, 26258, 26259
+- Host Admin UI ports: 8080, 8081, 8082
+- Final docker ps output showed all three containers running.
+- Node ID mapping from node status: 1=roach1, 2=roach3, 3=roach2.
+
+2. Project database
+- Database name: ticket_booking
+- Tables created: booking_tickets, bookings, cinema_halls, customers,
+  movies, screenings, seat_reservations, seats.
+- schema.sql, seed.sql, indexes.sql and test_queries.sql were executed.
+- The test queries completed without SQL errors.
+- Seed row counts:
+  customers: 3
+  movies: 2
+  cinema_halls: 1
+  seats: 3
+  screenings: 2
+  bookings: 2
+  seat_reservations: 6
+  booking_tickets: 1
+  Total: 20 rows.
+
+3. Replication
+- SHOW RANGES FROM DATABASE ticket_booking showed replicas {1,2,3}
+  and voting_replicas {1,2,3} for the ranges listed.
+
+4. Node failure and recovery
+- Stopped roach3 using docker stop roach3.
+- Node status showed roach3 false/false; roach1 and roach2 remained true/true.
+- Read test: customers count was 3.
+- Inserted a temporary customer while roach3 was stopped.
+- INSERT returned INSERT 0 1.
+- The temporary row could be queried while roach3 was down.
+- Started roach3 using docker start roach3.
+- Node status then showed all three nodes true/true.
+- A query directly through roach3 returned the temporary customer.
+- The email count was 1.
+- Removed the temporary customer; DELETE returned DELETE 1.
+
+5. Backup
+- Backup command used:
+  BACKUP DATABASE ticket_booking INTO 'nodelocal://1/ticket_booking_backup';
+- Job status: succeeded.
+- fraction_completed: 1.
+- Rows: 20.
+- Index entries: 35.
+- The backup was listed by SHOW BACKUPS at:
+  /2026/12/06-161748.76
+- Copied to Windows using docker cp.
+- Local folder:
+  C:\Users\sh138\CockroachDB_Backups\ticket_booking_backup
+- The directory listing showed 22 files, including the SST files and metadata.
+
+6. Restore
+- Restored to a separate database: ticket_booking_restore_test.
+- Restore status: succeeded.
+- fraction_completed: 1.
+- Rows: 20.
+- Index entries: 35.
+- SHOW TABLES returned all eight expected tables.
+- Actual COUNT(*) results:
+  booking_tickets: 1
+  screenings: 2
+  seat_reservations: 6
+  movies: 2
+  cinema_halls: 1
+  customers: 3
+  seats: 3
+  bookings: 2
+  Total: 20 rows.
+- The restored counts matched the original data counts.
+
+7. Notes
+- The cluster currently uses --insecure for local testing. Do not expose it directly to the public internet.
+- Docker hostnames roach1, roach2 and roach3 are internal to the Docker network.
+- Remote access from the teammate's separate network has not been configured or tested.
+- Remote access needs a secure network setup and CockroachDB TLS/authentication, or a secure managed deployment.
+- Backup was copied to the Windows host and restored inside the same local cluster. Restore on another machine was not tested.
+- ticket_booking_restore_test was left in place after verification.
