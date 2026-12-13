@@ -1,0 +1,7 @@
+concurrency,p50,p95,p99,requests,rps,scenario,seat_unavailable,seconds,success,total_retries
+10,343.0,435.8,435.8,10,22.8,same_seat,9,0.44,1,0
+50,217.7,383.1,402.0,50,123.5,same_seat,49,0.4,1,0
+100,192.2,464.8,513.4,100,192.5,same_seat,99,0.52,1,0
+10,37.3,38.9,38.9,10,240.3,different_seats,,0.04,10,0
+50,113.1,135.2,136.8,50,322.5,different_seats,,0.16,50,0
+100,289.0,356.7,374.9,100,218.1,different_seats,,0.46,100,0
