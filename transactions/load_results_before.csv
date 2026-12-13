@@ -1,0 +1,4 @@
+threads,requests,seats,total_s,req_per_s,avg_ms,p95_ms,max_ms,held,confirmed,unavailable,errors,retries,consistency_failed
+5,300,200,31.71,9.5,184,278,389,112,69,188,0,79,0
+20,300,200,49.08,6.1,195,345,1233,112,58,188,18,452,0
+50,300,200,41.28,7.3,282,809,1464,112,43,188,37,584,0
