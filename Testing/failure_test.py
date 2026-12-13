@@ -116,9 +116,12 @@ def main():
     ap.add_argument("--stop-at", type=int, default=40)
     ap.add_argument("--start-at", type=int, default=80)
     ap.add_argument("--container", default=None, help="docker container name to stop/start automatically")
+    ap.add_argument("--kill", action="store_true", help="use docker kill (abrupt crash) instead of docker stop (graceful)")
+    ap.add_argument("--tag", default="", help="suffix for result files, e.g. --tag kill -> failure_events_kill.csv")
     a = ap.parse_args()
 
     os.makedirs("results", exist_ok=True)
+    suffix = f"_{a.tag}" if a.tag else ""
     with POOL.connection() as c:
         reset(c)
         seats = [r[0] for r in c.execute("""SELECT seat_id FROM seat_reservations WHERE screening_id=%s
@@ -131,13 +134,14 @@ def main():
     end = start + a.duration
 
     def timeline():
-        for when, name in ((a.stop_at, "node_stopped"), (a.start_at, "node_restarted")):
+        down = "node_killed" if a.kill else "node_stopped"
+        for when, name in ((a.stop_at, down), (a.start_at, "node_restarted")):
             time.sleep(max(0, start + when - time.time()))
             markers.append((round(time.time() - start, 1), name))
             if a.container:
-                docker("stop" if name == "node_stopped" else "start", a.container)
+                docker(("kill" if a.kill else "stop") if name == down else "start", a.container)
             else:
-                print(f">>> {'STOP THE NODE' if name == 'node_stopped' else 'START THE NODE'} NOW (t={when}s)")
+                print(f">>> {'STOP THE NODE' if name == down else 'START THE NODE'} NOW (t={when}s)")
     threading.Thread(target=timeline, daemon=True).start()
 
     print(f"Running {a.duration}s with {a.threads} workers...")
@@ -145,9 +149,9 @@ def main():
         for i in range(a.threads):
             ex.submit(worker, i, seats[i], start, end, events)
 
-    with open("results/failure_events.csv", "w", newline="") as f:
+    with open(f"results/failure_events{suffix}.csv", "w", newline="") as f:
         w = csv.writer(f); w.writerow(["t", "latency_ms", "status", "error", "retries"]); w.writerows(sorted(events))
-    with open("results/failure_markers.csv", "w", newline="") as f:
+    with open(f"results/failure_markers{suffix}.csv", "w", newline="") as f:
         w = csv.writer(f); w.writerow(["t", "event"]); w.writerows(markers)
 
     print("\nsecond-bucket summary (10s):")
@@ -167,6 +171,7 @@ def main():
     print(f"\nconsistency: seats left non-AVAILABLE={stuck} (expect 0), seats with duplicate tickets={dup} (expect 0)")
     verdict = "PASS" if saved >= ok_count else "FAIL - committed data missing!"
     print(f"no-data-loss: acknowledged successes={ok_count}, bookings found in DB={saved} (DB must be >= successes) -> {verdict}")
+    POOL.close()
 
 if __name__ == "__main__":
     main()

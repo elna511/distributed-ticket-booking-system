@@ -40,8 +40,8 @@ if rows:
     print("saved api_scaling.png")
 
 # 3) Node failure timeline
-p = f"{R}/failure_events.csv"
-if os.path.exists(p):
+for p in sorted(glob.glob(f"{R}/failure_events*.csv")):
+    sfx = os.path.basename(p)[len("failure_events"):-4]
     e = pd.read_csv(p)
     e["sec"] = e["t"].astype(int)
     ok = e[e["status"] == "success"].groupby("sec").size()
@@ -49,7 +49,8 @@ if os.path.exists(p):
     lat = e[e["status"] == "success"].groupby("sec")["latency_ms"].mean()
     idx = range(0, int(e["t"].max()) + 1)
     ok, err, lat = ok.reindex(idx, fill_value=0), err.reindex(idx, fill_value=0), lat.reindex(idx)
-    mk = pd.read_csv(f"{R}/failure_markers.csv") if os.path.exists(f"{R}/failure_markers.csv") else pd.DataFrame(columns=["t", "event"])
+    mp = f"{R}/failure_markers{sfx}.csv"
+    mk = pd.read_csv(mp) if os.path.exists(mp) else pd.DataFrame(columns=["t", "event"])
     fig, ax = plt.subplots(2, 1, figsize=(9, 6), sharex=True)
     ax[0].plot(idx, ok.values, label="successful ops/s", color="tab:green")
     ax[0].plot(idx, err.values, label="failed ops/s", color="tab:red")
@@ -61,6 +62,6 @@ if os.path.exists(p):
         ax[0].text(m["t"], ax[0].get_ylim()[1] * 0.95, " " + m["event"], rotation=90, va="top")
     ax[0].legend(); ax[0].set_title("Behaviour during node failure and recovery")
     for x in ax: x.grid(alpha=.3)
-    plt.tight_layout(); plt.savefig(f"{R}/failure_timeline.png", dpi=150); plt.close()
+    plt.tight_layout(); plt.savefig(f"{R}/failure_timeline{sfx}.png", dpi=150); plt.close()
     tot = len(e); bad = int((e["status"] == "error").sum())
-    print(f"saved failure_timeline.png  (operations={tot}, failed={bad}, retries_total={int(e['retries'].sum())})")
+    print(f"saved failure_timeline{sfx}.png  (operations={tot}, failed={bad}, retries_total={int(e['retries'].sum())})")
